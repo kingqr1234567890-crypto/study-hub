@@ -10,7 +10,7 @@ import { SettingsPage } from '@/pages/Settings';
 import { Auth } from '@/pages/Auth';
 import { supabase } from '@/lib/supabase';
 import { useStore } from '@/lib/store';
-import { LogOut, Plus } from 'lucide-react';
+import { Bell, BellRing, LogOut, Plus } from 'lucide-react';
 
 export default function App() {
   const store = useStore();
@@ -18,6 +18,9 @@ export default function App() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [notifyOn, setNotifyOn] = useState(
+    () => 'Notification' in window && Notification.permission === 'granted',
+  );
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -32,6 +35,55 @@ export default function App() {
 
     return () => listener.subscription.unsubscribe();
   }, []);
+
+  const enableNotifications = async () => {
+    if (!('Notification' in window)) {
+      alert('المتصفح ده مش بيدعم الإشعارات');
+      return;
+    }
+    const permission = await Notification.requestPermission();
+    setNotifyOn(permission === 'granted');
+    if (permission === 'granted') {
+      new Notification('StudyHub', { body: 'التذكيرات اشتغلت ✅ هنفكرك بالمهام والاختبارات القريبة' });
+    } else {
+      alert('الإشعارات مقفولة من إعدادات المتصفح، فعّلها للموقع ده');
+    }
+  };
+
+  useEffect(() => {
+    if (!session || !notifyOn) return;
+
+    const check = () => {
+      const today = new Date().toISOString().slice(0, 10);
+      const tomorrowDate = new Date();
+      tomorrowDate.setDate(tomorrowDate.getDate() + 1);
+      const tomorrow = tomorrowDate.toISOString().slice(0, 10);
+
+      const sentKey = 'studyhub.notified.' + today;
+      let sent: string[] = [];
+      try { sent = JSON.parse(localStorage.getItem(sentKey) || '[]'); } catch { sent = []; }
+
+      const notify = (id: string, title: string, body: string) => {
+        if (sent.includes(id)) return;
+        sent.push(id);
+        new Notification(title, { body });
+      };
+
+      store.tasks
+        .filter((t) => t.status !== 'completed' && (t.dueDate === today || t.dueDate === tomorrow))
+        .forEach((t) => notify('task-' + t.id, 'StudyHub: مهمة ' + (t.dueDate === today ? 'اليوم' : 'بكرة'), t.title));
+
+      store.exams
+        .filter((e) => e.date === today || e.date === tomorrow)
+        .forEach((e) => notify('exam-' + e.id, 'StudyHub: اختبار ' + (e.date === today ? 'اليوم' : 'بكرة'), e.title));
+
+      try { localStorage.setItem(sentKey, JSON.stringify(sent)); } catch { /* ignore */ }
+    };
+
+    const first = setTimeout(check, 3000);
+    const timer = setInterval(check, 15 * 60 * 1000);
+    return () => { clearTimeout(first); clearInterval(timer); };
+  }, [session, notifyOn, store.tasks, store.exams]);
 
   const quickAdd = () => {
     setPage('tasks');
@@ -66,13 +118,22 @@ export default function App() {
         <div className="mx-auto max-w-6xl">
           <div className="mb-4 flex items-center justify-between gap-3">
             <p className="font-bold">أهلًا، {userName} 👋</p>
-            <button
-              onClick={() => supabase.auth.signOut()}
-              className="flex items-center gap-2 rounded-2xl bg-red-50 px-4 py-2 font-semibold text-red-600 transition hover:bg-red-100"
-            >
-              <LogOut size={16} />
-              تسجيل الخروج
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={enableNotifications}
+                className="flex items-center gap-2 rounded-2xl bg-primary/10 px-4 py-2 font-semibold text-primary transition hover:bg-primary/20"
+              >
+                {notifyOn ? <BellRing size={16} /> : <Bell size={16} />}
+                {notifyOn ? 'التذكيرات شغالة' : 'فعّل التذكيرات'}
+              </button>
+              <button
+                onClick={() => supabase.auth.signOut()}
+                className="flex items-center gap-2 rounded-2xl bg-red-50 px-4 py-2 font-semibold text-red-600 transition hover:bg-red-100"
+              >
+                <LogOut size={16} />
+                تسجيل الخروج
+              </button>
+            </div>
           </div>
 
           {page === 'dashboard' && <Dashboard store={store} onNavigate={setPage} />}
