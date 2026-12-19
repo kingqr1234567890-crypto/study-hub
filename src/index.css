@@ -1,0 +1,97 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    @apply antialiased;
+  }
+  body {
+    @apply bg-[#F4F5FB] text-slate-800 font-cairo;
+  }
+  html.dark body {
+    @apply bg-[#0B1122] text-slate-100;
+  }
+  * {
+    @apply selection:bg-turquoise/30;
+  }
+  input[type='date']::-webkit-calendar-picker-indicator,
+  input[type='time']::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+  }
+  html.dark input[type='date']::-webkit-calendar-picker-indicator,
+  html.dark input[type='time']::-webkit-calendar-picker-indicator {
+    filter: invert(1);
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl bg-white shadow-sm ring-1 ring-slate-100 transition-shadow;
+  }
+  html.dark .card {
+    @apply bg-[#141C33] ring-white/10;
+  }
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-primary/90 hover:shadow-md hover:shadow-primary/25 active:scale-[0.98] disabled:opacity-50;
+  }
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-700 transition-all hover:bg-slate-200 active:scale-[0.98];
+  }
+  html.dark .btn-secondary {
+    @apply bg-white/10 text-slate-200 hover:bg-white/15;
+  }
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-rose-50 px-4 py-2.5 text-sm font-semibold text-rose-600 transition-all hover:bg-rose-100 active:scale-[0.98];
+  }
+  html.dark .btn-danger {
+    @apply bg-rose-500/10 text-rose-300 hover:bg-rose-500/20;
+  }
+  .input {
+    @apply w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 placeholder:text-slate-400 outline-none transition-all focus:border-primary focus:ring-4 focus:ring-primary/10;
+  }
+  html.dark .input {
+    @apply border-white/10 bg-white/5 text-slate-100 placeholder:text-slate-500;
+  }
+  .label {
+    @apply mb-1.5 block text-xs font-semibold text-slate-600;
+  }
+  html.dark .label {
+    @apply text-slate-300;
+  }
+  .icon-btn {
+    @apply inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700;
+  }
+  html.dark .icon-btn {
+    @apply text-slate-400 hover:bg-white/10 hover:text-slate-200;
+  }
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: fade-up 0.4s ease-out both;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  @apply rounded-full bg-slate-300;
+}
+html.dark ::-webkit-scrollbar-thumb {
+  @apply bg-white/20;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
