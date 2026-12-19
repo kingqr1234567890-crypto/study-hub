@@ -115,7 +115,8 @@ export function useStore() {
   }, [settings]);
 
   const loadAll = useCallback(async () => {
-    const { data: { user } } = await supabase.auth.getUser();
+    const { data: { session } } = await supabase.auth.getSession();
+    const user = session?.user;
     if (!user) {
       setTasks([]); setSessions([]); setExams([]);
       return;
@@ -150,14 +151,18 @@ export function useStore() {
 
   useEffect(() => {
     loadAll();
-    const { data: listener } = supabase.auth.onAuthStateChange(() => loadAll());
+    const { data: listener } = supabase.auth.onAuthStateChange(() => {
+      setTimeout(() => loadAll(), 0);
+    });
     return () => listener.subscription.unsubscribe();
   }, [loadAll]);
 
   const addTask = useCallback((task: Omit<Task, 'id' | 'createdAt' | 'status'>) => {
     const newTask: Task = { ...task, id: uid(), status: 'pending', createdAt: new Date().toISOString() };
     setTasks((prev) => [newTask, ...prev]);
-    supabase.from('tasks').insert(taskToRow(newTask)).then();
+    supabase.from('tasks').insert(taskToRow(newTask)).then(({ error }) => {
+      if (error) alert('خطأ حفظ المهمة: ' + error.message);
+    });
   }, []);
 
   const updateTask = useCallback((id: string, patch: Partial<Task>) => {
@@ -216,77 +221,3 @@ export function useStore() {
   }, []);
 
   const updateExam = useCallback((id: string, patch: Partial<Exam>) => {
-    setExams((prev) => {
-      const next = prev.map((e) => (e.id === id ? { ...e, ...patch } : e));
-      const updated = next.find((e) => e.id === id);
-      if (updated) supabase.from('exams').update(examToRow(updated)).eq('id', id).then();
-      return next;
-    });
-  }, []);
-
-  const deleteExam = useCallback((id: string) => {
-    setExams((prev) => prev.filter((e) => e.id !== id));
-    supabase.from('exams').delete().eq('id', id).then();
-  }, []);
-
-  const clearAllData = useCallback(() => {
-    setTasks([]); setSessions([]); setExams([]);
-    supabase.from('tasks').delete().neq('id', '00000000-0000-0000-0000-000000000000').then();
-    supabase.from('exams').delete().neq('id', '00000000-0000-0000-0000-000000000000').then();
-    supabase.from('planner_sessions').delete().neq('id', '00000000-0000-0000-0000-000000000000').then();
-  }, []);
-
-  return {
-    tasks, sessions, exams, settings, setSettings,
-    addTask, updateTask, deleteTask, toggleTask,
-    addSession, updateSession, deleteSession,
-    addExam, updateExam, deleteExam, clearAllData,
-  };
-}
-
-export type Store = ReturnType<typeof useStore>;
-
-export function formatArabicDate(d: Date): string {
-  try {
-    return new Intl.DateTimeFormat('ar', {
-      weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
-    }).format(d);
-  } catch {
-    return d.toDateString();
-  }
-}
-
-export function daysUntil(iso: string): number {
-  const target = new Date(`${iso}T00:00:00`);
-  const now = new Date();
-  now.setHours(0, 0, 0, 0);
-  return Math.round((target.getTime() - now.getTime()) / 86400000);
-}
-
-export function remainingDaysText(iso: string): string {
-  const diff = daysUntil(iso);
-  if (diff === 0) return 'اليوم';
-  if (diff === 1) return 'غداً';
-  if (diff > 1) return `بعد ${diff} يوم`;
-  if (diff === -1) return 'أمس';
-  return `منذ ${Math.abs(diff)} يوم`;
-}
-
-export function isToday(iso: string): boolean {
-  return iso === todayISO();
-}
-
-export function toISODate(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
-export function startOfWeekSaturday(d = new Date()): Date {
-  const copy = new Date(d);
-  copy.setHours(0, 0, 0, 0);
-  const offset = (copy.getDay() + 1) % 7;
-  copy.setDate(copy.getDate() - offset);
-  return copy;
-}
