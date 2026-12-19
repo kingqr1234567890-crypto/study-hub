@@ -6,6 +6,15 @@ export const SUBJECTS: Subject[] = [
   { id: 'arabic', name: 'اللغة العربية', color: '#E0A83A' },
   { id: 'english', name: 'اللغة الإنجليزية', color: '#3D8BDB' },
   { id: 'physics', name: 'الفيزياء', color: '#E06D5A' },
+  { id: 'chemistry', name: 'الكيمياء', color: '#9B59B6' },
+  { id: 'biology', name: 'الأحياء', color: '#27AE60' },
+  { id: 'islamic', name: 'الدراسات الإسلامية', color: '#16A085' },
+  { id: 'quran', name: 'القرآن الكريم', color: '#1E8449' },
+  { id: 'social', name: 'الدراسات الاجتماعية', color: '#CA6F1E' },
+  { id: 'computer', name: 'المهارات الرقمية', color: '#2E86C1' },
+  { id: 'art', name: 'التربية الفنية', color: '#D63384' },
+  { id: 'sport', name: 'التربية البدنية', color: '#E67E22' },
+  { id: 'life', name: 'المهارات الحياتية', color: '#7D6608' },
   { id: 'other', name: 'مادة أخرى', color: '#8E7CC3' },
 ];
 
