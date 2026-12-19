@@ -1,35 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Exam, Session, Settings, Task } from './types';
-
-const KEYS = {
-  tasks: 'studyhub.tasks',
-  sessions: 'studyhub.sessions',
-  exams: 'studyhub.exams',
-  settings: 'studyhub.settings',
-  seeded: 'studyhub.seeded',
-} as const;
-
-function load<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw);
-    return parsed ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function save<T>(key: string, value: T) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // storage unavailable (private mode) — keep the app running in-memory
-  }
-}
+import { supabase } from './supabase';
 
 export function uid(): string {
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
+  return crypto.randomUUID();
 }
 
 const todayISO = () => new Date().toISOString().slice(0, 10);
@@ -43,43 +17,9 @@ function addDaysISO(days: number): string {
 function seedTasks(): Task[] {
   const t = todayISO();
   return [
-    {
-      id: uid(),
-      title: 'مراجعة الرياضيات',
-      subjectId: 'math',
-      dueDate: t,
-      priority: 'high',
-      status: 'pending',
-      createdAt: new Date().toISOString(),
-    },
-    {
-      id: uid(),
-      title: 'حل واجب العلوم',
-      subjectId: 'science',
-      dueDate: addDaysISO(1),
-      priority: 'medium',
-      status: 'pending',
-      createdAt: new Date().toISOString(),
-    },
-    {
-      id: uid(),
-      title: 'مذاكرة اللغة العربية',
-      subjectId: 'arabic',
-      dueDate: addDaysISO(2),
-      priority: 'low',
-      status: 'pending',
-      createdAt: new Date().toISOString(),
-    },
-    {
-      id: uid(),
-      title: 'مراجعة الوحدة الأولى',
-      subjectId: 'english',
-      dueDate: addDaysISO(-1),
-      priority: 'medium',
-      status: 'completed',
-      createdAt: new Date(Date.now() - 86400000 * 2).toISOString(),
-      completedAt: new Date(Date.now() - 86400000).toISOString(),
-    },
+    { id: uid(), title: 'مراجعة الرياضيات', subjectId: 'math', dueDate: t, priority: 'high', status: 'pending', createdAt: new Date().toISOString() },
+    { id: uid(), title: 'حل واجب العلوم', subjectId: 'science', dueDate: addDaysISO(1), priority: 'medium', status: 'pending', createdAt: new Date().toISOString() },
+    { id: uid(), title: 'مذاكرة اللغة العربية', subjectId: 'arabic', dueDate: addDaysISO(2), priority: 'low', status: 'pending', createdAt: new Date().toISOString() },
   ];
 }
 
@@ -95,162 +35,221 @@ function seedSessions(): Session[] {
 
 function seedExams(): Exam[] {
   return [
-    {
-      id: uid(),
-      title: 'اختبار الرياضيات',
-      subjectId: 'math',
-      date: addDaysISO(5),
-      notes: 'الوحدات الأولى والثانية — ركز على المسائل.',
-    },
-    {
-      id: uid(),
-      title: 'اختبار العلوم',
-      subjectId: 'science',
-      date: addDaysISO(12),
-      notes: '',
-    },
+    { id: uid(), title: 'اختبار الرياضيات', subjectId: 'math', date: addDaysISO(5), notes: 'الوحدات الأولى والثانية — ركز على المسائل.' },
+    { id: uid(), title: 'اختبار العلوم', subjectId: 'science', date: addDaysISO(12), notes: '' },
   ];
 }
 
+const taskToRow = (t: Task) => ({
+  id: t.id,
+  title: t.title,
+  subject_id: t.subjectId,
+  due_date: t.dueDate,
+  priority: t.priority,
+  status: t.status,
+  is_done: t.status === 'completed',
+  created_at: t.createdAt,
+  completed_at: t.completedAt ?? null,
+});
+
+const rowToTask = (r: any): Task => ({
+  id: r.id,
+  title: r.title,
+  subjectId: r.subject_id ?? 'math',
+  dueDate: r.due_date ?? todayISO(),
+  priority: r.priority ?? 'medium',
+  status: r.status ?? (r.is_done ? 'completed' : 'pending'),
+  createdAt: r.created_at,
+  completedAt: r.completed_at ?? undefined,
+});
+
+const examToRow = (e: Exam) => ({
+  id: e.id,
+  title: e.title,
+  subject_id: e.subjectId,
+  exam_date: e.date,
+  notes: e.notes,
+});
+
+const rowToExam = (r: any): Exam => ({
+  id: r.id,
+  title: r.title ?? 'اختبار',
+  subjectId: r.subject_id ?? 'math',
+  date: r.exam_date ?? todayISO(),
+  notes: r.notes ?? '',
+});
+
+const sessionToRow = (s: Session) => ({
+  id: s.id,
+  subject_id: s.subjectId,
+  title: s.title,
+  day: s.day,
+  start_time: s.start,
+  end_time: s.end,
+});
+
+const rowToSession = (r: any): Session => ({
+  id: r.id,
+  subjectId: r.subject_id ?? 'math',
+  title: r.title ?? '',
+  day: r.day ?? 0,
+  start: r.start_time ?? '16:00',
+  end: r.end_time ?? '17:00',
+});
+
 export function useStore() {
-  const [tasks, setTasks] = useState<Task[]>(() => {
-    const existing = load<Task[] | null>(KEYS.tasks, null);
-    if (existing) return existing;
-    const seeded = seedTasks();
-    save(KEYS.tasks, seeded);
-    save(KEYS.seeded, true);
-    return seeded;
-  });
-
-  const [sessions, setSessions] = useState<Session[]>(() => {
-    const existing = load<Session[] | null>(KEYS.sessions, null);
-    if (existing) return existing;
-    const seeded = seedSessions();
-    save(KEYS.sessions, seeded);
-    return seeded;
-  });
-
-  const [exams, setExams] = useState<Exam[]>(() => {
-    const existing = load<Exam[] | null>(KEYS.exams, null);
-    if (existing) return existing;
-    const seeded = seedExams();
-    save(KEYS.exams, seeded);
-    return seeded;
-  });
-
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [exams, setExams] = useState<Exam[]>([]);
   const [settings, setSettings] = useState<Settings>(() => {
-    const existing = load<Settings | null>(KEYS.settings, null);
-    return existing ?? { displayName: 'طالب StudyHub', theme: 'light' };
+    try {
+      const raw = localStorage.getItem('studyhub.settings');
+      if (raw) return JSON.parse(raw);
+    } catch { /* ignore */ }
+    return { displayName: 'طالب StudyHub', theme: 'light' };
   });
 
-  useEffect(() => save(KEYS.tasks, tasks), [tasks]);
-  useEffect(() => save(KEYS.sessions, sessions), [sessions]);
-  useEffect(() => save(KEYS.exams, exams), [exams]);
   useEffect(() => {
-    save(KEYS.settings, settings);
+    try { localStorage.setItem('studyhub.settings', JSON.stringify(settings)); } catch { /* ignore */ }
     document.documentElement.classList.toggle('dark', settings.theme === 'dark');
   }, [settings]);
 
-  // Tasks
-  const addTask = useCallback((task: Omit<Task, 'id' | 'createdAt' | 'status'>) => {
-    setTasks((prev) => [
-      { ...task, id: uid(), status: 'pending', createdAt: new Date().toISOString() },
-      ...prev,
+  const loadAll = useCallback(async () => {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+      setTasks([]); setSessions([]); setExams([]);
+      return;
+    }
+
+    const [t, e, s] = await Promise.all([
+      supabase.from('tasks').select('*').order('created_at', { ascending: false }),
+      supabase.from('exams').select('*').order('exam_date', { ascending: true }),
+      supabase.from('planner_sessions').select('*'),
     ]);
+
+    let taskRows = t.data ?? [];
+    let examRows = e.data ?? [];
+    let sessionRows = s.data ?? [];
+
+    const seedKey = `studyhub.seeded.${user.id}`;
+    if (taskRows.length === 0 && examRows.length === 0 && sessionRows.length === 0 && !localStorage.getItem(seedKey)) {
+      const st = seedTasks(); const se = seedExams(); const ss = seedSessions();
+      await Promise.all([
+        supabase.from('tasks').insert(st.map(taskToRow)),
+        supabase.from('exams').insert(se.map(examToRow)),
+        supabase.from('planner_sessions').insert(ss.map(sessionToRow)),
+      ]);
+      localStorage.setItem(seedKey, '1');
+      taskRows = st.map(taskToRow); examRows = se.map(examToRow); sessionRows = ss.map(sessionToRow);
+    }
+
+    setTasks(taskRows.map(rowToTask));
+    setExams(examRows.map(rowToExam));
+    setSessions(sessionRows.map(rowToSession));
+  }, []);
+
+  useEffect(() => {
+    loadAll();
+    const { data: listener } = supabase.auth.onAuthStateChange(() => loadAll());
+    return () => listener.subscription.unsubscribe();
+  }, [loadAll]);
+
+  const addTask = useCallback((task: Omit<Task, 'id' | 'createdAt' | 'status'>) => {
+    const newTask: Task = { ...task, id: uid(), status: 'pending', createdAt: new Date().toISOString() };
+    setTasks((prev) => [newTask, ...prev]);
+    supabase.from('tasks').insert(taskToRow(newTask)).then();
   }, []);
 
   const updateTask = useCallback((id: string, patch: Partial<Task>) => {
-    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+    setTasks((prev) => {
+      const next = prev.map((t) => (t.id === id ? { ...t, ...patch } : t));
+      const updated = next.find((t) => t.id === id);
+      if (updated) supabase.from('tasks').update(taskToRow(updated)).eq('id', id).then();
+      return next;
+    });
   }, []);
 
   const deleteTask = useCallback((id: string) => {
     setTasks((prev) => prev.filter((t) => t.id !== id));
+    supabase.from('tasks').delete().eq('id', id).then();
   }, []);
 
   const toggleTask = useCallback((id: string) => {
     setTasks((prev) =>
-      prev.map((t) =>
-        t.id === id
-          ? {
-              ...t,
-              status: t.status === 'completed' ? 'pending' : 'completed',
-              completedAt: t.status === 'completed' ? undefined : new Date().toISOString(),
-            }
-          : t,
-      ),
+      prev.map((t) => {
+        if (t.id !== id) return t;
+        const updated: Task = {
+          ...t,
+          status: t.status === 'completed' ? 'pending' : 'completed',
+          completedAt: t.status === 'completed' ? undefined : new Date().toISOString(),
+        };
+        supabase.from('tasks').update(taskToRow(updated)).eq('id', id).then();
+        return updated;
+      }),
     );
   }, []);
 
-  // Sessions
   const addSession = useCallback((session: Omit<Session, 'id'>) => {
-    setSessions((prev) => [...prev, { ...session, id: uid() }]);
+    const newSession: Session = { ...session, id: uid() };
+    setSessions((prev) => [...prev, newSession]);
+    supabase.from('planner_sessions').insert(sessionToRow(newSession)).then();
   }, []);
 
   const updateSession = useCallback((id: string, patch: Partial<Session>) => {
-    setSessions((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+    setSessions((prev) => {
+      const next = prev.map((s) => (s.id === id ? { ...s, ...patch } : s));
+      const updated = next.find((s) => s.id === id);
+      if (updated) supabase.from('planner_sessions').update(sessionToRow(updated)).eq('id', id).then();
+      return next;
+    });
   }, []);
 
   const deleteSession = useCallback((id: string) => {
     setSessions((prev) => prev.filter((s) => s.id !== id));
+    supabase.from('planner_sessions').delete().eq('id', id).then();
   }, []);
 
-  // Exams
   const addExam = useCallback((exam: Omit<Exam, 'id'>) => {
-    setExams((prev) => [...prev, { ...exam, id: uid() }]);
+    const newExam: Exam = { ...exam, id: uid() };
+    setExams((prev) => [...prev, newExam]);
+    supabase.from('exams').insert(examToRow(newExam)).then();
   }, []);
 
   const updateExam = useCallback((id: string, patch: Partial<Exam>) => {
-    setExams((prev) => prev.map((e) => (e.id === id ? { ...e, ...patch } : e)));
+    setExams((prev) => {
+      const next = prev.map((e) => (e.id === id ? { ...e, ...patch } : e));
+      const updated = next.find((e) => e.id === id);
+      if (updated) supabase.from('exams').update(examToRow(updated)).eq('id', id).then();
+      return next;
+    });
   }, []);
 
   const deleteExam = useCallback((id: string) => {
     setExams((prev) => prev.filter((e) => e.id !== id));
+    supabase.from('exams').delete().eq('id', id).then();
   }, []);
 
   const clearAllData = useCallback(() => {
-    setTasks([]);
-    setSessions([]);
-    setExams([]);
-    try {
-      Object.values(KEYS).forEach((k) => {
-        if (k !== KEYS.settings) localStorage.removeItem(k);
-      });
-    } catch {
-      // ignore
-    }
+    setTasks([]); setSessions([]); setExams([]);
+    supabase.from('tasks').delete().neq('id', '00000000-0000-0000-0000-000000000000').then();
+    supabase.from('exams').delete().neq('id', '00000000-0000-0000-0000-000000000000').then();
+    supabase.from('planner_sessions').delete().neq('id', '00000000-0000-0000-0000-000000000000').then();
   }, []);
 
   return {
-    tasks,
-    sessions,
-    exams,
-    settings,
-    setSettings,
-    addTask,
-    updateTask,
-    deleteTask,
-    toggleTask,
-    addSession,
-    updateSession,
-    deleteSession,
-    addExam,
-    updateExam,
-    deleteExam,
-    clearAllData,
+    tasks, sessions, exams, settings, setSettings,
+    addTask, updateTask, deleteTask, toggleTask,
+    addSession, updateSession, deleteSession,
+    addExam, updateExam, deleteExam, clearAllData,
   };
 }
 
 export type Store = ReturnType<typeof useStore>;
 
-// ---- Date helpers (shared across pages) ----
-
 export function formatArabicDate(d: Date): string {
   try {
     return new Intl.DateTimeFormat('ar', {
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
+      weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
     }).format(d);
   } catch {
     return d.toDateString();
@@ -287,7 +286,6 @@ export function toISODate(d: Date): string {
 export function startOfWeekSaturday(d = new Date()): Date {
   const copy = new Date(d);
   copy.setHours(0, 0, 0, 0);
-  // JS: 0=Sunday .. 6=Saturday. Our planner week starts on Saturday.
   const offset = (copy.getDay() + 1) % 7;
   copy.setDate(copy.getDate() - offset);
   return copy;
